@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PlateauRadar — connecting</title></head><body style="font-family:system-ui;background:#0f1115;color:#e8eaed;padding:2rem">
+<p id="msg">Connecting to Hevy…</p>
+<script>
+const WORKER = ''; // token-exchange worker URL, set at deploy
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const code = q.get('code'), state = q.get('state');
+  if (q.get('error')) { document.getElementById('msg').textContent = 'Hevy connection declined. You can close this and try demo mode.'; return; }
+  if (!code || state !== sessionStorage.getItem('pr_state')) { document.getElementById('msg').textContent = 'Invalid callback (state mismatch). Please reconnect from PlateauRadar.'; return; }
+  if (!WORKER) { document.getElementById('msg').textContent = 'Token-exchange worker not deployed yet. Demo mode works now.'; return; }
+  const r = await fetch(WORKER, {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({code})});
+  const t = await r.json().catch(()=>({}));
+  if (!t.access_token) { document.getElementById('msg').textContent = 'Token exchange failed. Please try reconnecting.'; return; }
+  sessionStorage.setItem('pr_token', t.access_token);
+  location.href = '../../?connected=1';
+})();
+</script></body></html>

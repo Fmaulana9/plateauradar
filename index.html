@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PlateauRadar — is your lift actually stuck?</title>
+<style>body{font-family:system-ui,sans-serif;max-width:860px;margin:2rem auto;padding:0 1rem;background:#0f1115;color:#e8eaed}
+.card{background:#1a1e26;border-radius:12px;padding:1rem 1.25rem;margin:1rem 0}.bad{border-left:4px solid #e5534b}.good{border-left:4px solid #3fb68b}
+button{background:#3fb68b;border:0;padding:.7rem 1.2rem;border-radius:8px;font-weight:600;cursor:pointer}small{color:#9aa3b2}
+svg{background:#12151c;border-radius:8px}</style></head><body>
+<h1>📡 PlateauRadar</h1>
+<p>Connect Hevy, get one honest answer per lift: <b>progressing, or plateaued — and what to change next.</b>
+Estimated 1RM trend (Epley), 3-week plateau detection, weekly hard-set volume vs MEV/MAV/MRV landmarks.</p>
+<p><button id="connect">Connect Hevy</button> <button id="demo">Try with demo data</button></p>
+<small>Read-only scopes (read-workout, read-exercise). Your data is analysed in your browser; tokens never leave the session. Demo data is synthetic and labelled.</small>
+<div id="out"></div>
+<script src="insight.js"></script>
+<script>
+// Config filled after OAuth app creation (client_id is public; secret stays on the token-exchange worker).
+const CFG = { clientId: '2d27a9b968fce82c5765e254f5b7497f', redirectUri: location.origin + location.pathname.replace(/[^/]*$/, '') + 'oauth/callback', worker: '' };
+document.getElementById('connect').onclick = () => {
+  if (!CFG.clientId) { alert('OAuth app registration pending — demo mode works now.'); return; }
+  const state = Math.random().toString(36).slice(2); sessionStorage.setItem('pr_state', state);
+  location.href = 'https://hevy.com/oauth/authorize?client_id=' + CFG.clientId +
+    '&redirect_uri=' + encodeURIComponent(CFG.redirectUri) + '&state=' + state;
+};
+function spark(series) {
+  const vals = series.map(s => s.best1rm), min = Math.min(...vals) * .98, max = Math.max(...vals) * 1.02;
+  const pts = vals.map((v, i) => (i / Math.max(1, vals.length - 1) * 280 + 10) + ',' + (70 - (v - min) / (max - min) * 60)).join(' ');
+  return `<svg width="300" height="80"><polyline fill="none" stroke="#3fb68b" stroke-width="2" points="${pts}"/></svg>`;
+}
+function render(workouts, label) {
+  const rows = PlateauRadar.analyze(workouts);
+  document.getElementById('out').innerHTML = '<p><small>' + label + '</small></p>' + rows.map(r => `
+    <div class="card ${r.plateau.plateau ? 'bad' : 'good'}"><h3>${r.exercise} — ${r.plateau.plateau ? '⛔ PLATEAU' : '✅ progressing'}</h3>
+    ${spark(r.series)}
+    <p>e1RM ${r.series[0].best1rm} → ${r.series.at(-1).best1rm} kg over ${r.plateau.sessions} sessions (${r.plateau.spanDays} days, ${r.plateau.gainPct}% second-half gain) ·
+    ${r.weekly.setsPerWeek} hard sets/week (${r.weekly.zone})</p><p><b>Next:</b> ${r.recommendation}</p></div>`).join('');
+}
+document.getElementById('demo').onclick = () => {
+  const mk = (d, t, w, reps, sets) => ({ start_time: d + 'T10:00:00Z', exercises: [{ title: t, sets: Array.from({length: sets}, () => ({type:'normal',weight_kg:w,reps})) }] });
+  const w = [];
+  ['2026-11-02','2026-11-09','2026-11-16','2026-11-23','2026-11-30','2026-12-07'].forEach(d => w.push(mk(d, 'Bench Press', 80, 5, 4)));
+  [[ '2026-11-03',100],['2026-11-10',105],['2026-11-17',107.5],['2026-11-24',110],['2026-12-01',112.5],['2026-12-08',115]].forEach(([d,kg]) => w.push(mk(d, 'Squat', kg, 5, 3)));
+  render(w, 'Synthetic demo data — connect Hevy for your real lifts.');
+};
+
+// After OAuth callback: fetch real workouts with session token
+(async () => {
+  const tok = sessionStorage.getItem('pr_token');
+  if (!tok || !new URLSearchParams(location.search).get('connected')) return;
+  document.getElementById('out').innerHTML = '<p><small>Loading your Hevy workouts…</small></p>';
+  const all = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = await fetch('https://api.hevyapp.com/v1/workouts?page=' + page + '&pageSize=10',
+      {headers: {Authorization: 'Bearer ' + tok}});
+    if (!r.ok) { document.getElementById('out').innerHTML = '<p>Hevy API error ' + r.status + '. Try reconnecting.</p>'; return; }
+    const d = await r.json();
+    all.push(...(d.workouts || []));
+    if (page >= (d.page_count || 1)) break;
+  }
+  if (!all.length) { document.getElementById('out').innerHTML = '<p>No workouts found yet. Log a few sessions in Hevy, then reconnect. Demo mode works now.</p>'; return; }
+  render(all, 'Your Hevy data (' + all.length + ' workouts), analysed in your browser.');
+})();
+</script></body></html>
